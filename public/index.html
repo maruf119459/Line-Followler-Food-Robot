@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food Delivery Robot</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#262d38;--txt:#e6edf3;--mut:#8b949e;--ok:#2ea043;--busy:#f0883e;--off:#6e7681;--acc:#4f8cff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at top,#18233a,var(--bg) 60%);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;justify-content:center;padding:24px 16px}
+main{width:100%;max-width:640px}
+h1{margin:0 0 4px;font-size:1.6rem}
+.sub{color:var(--mut);margin:0 0 20px}
+.banner{display:flex;align-items:center;gap:14px;padding:18px;border-radius:16px;background:var(--card);border:1px solid var(--line);margin-bottom:22px}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--off);flex:none}
+.banner.free .dot{background:var(--ok);box-shadow:0 0 12px var(--ok)}
+.banner.busy .dot{background:var(--busy);box-shadow:0 0 12px var(--busy);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.banner b{display:block;font-size:1.15rem}
+.banner span{color:var(--mut);font-size:.9rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.table{background:var(--card);border:1px solid var(--line);color:var(--txt);border-radius:16px;padding:28px 10px;font-size:1rem;cursor:pointer;transition:.15s}
+.table .n{display:block;font-size:2.4rem;font-weight:700;color:var(--acc)}
+.table:hover:not(:disabled){transform:translateY(-3px);border-color:var(--acc)}
+.table:disabled{opacity:.45;cursor:not-allowed}
+.table.target{border-color:var(--busy);opacity:1}
+.table.target .n{color:var(--busy)}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)}
+.overlay.show{display:flex}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px;text-align:center;width:100%;max-width:340px}
+.modal h2{margin:0 0 6px}
+.modal p{color:var(--mut);margin:0 0 18px}
+.ring{position:relative;width:130px;height:130px;margin:0 auto 20px}
+.ring svg{transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:8}
+.ring .bg{stroke:var(--line)}
+.ring .fg{stroke:var(--acc);stroke-dasharray:314;stroke-dashoffset:0;stroke-linecap:round}
+.ring .fg.run{animation:ring 5s linear forwards}
+@keyframes ring{to{stroke-dashoffset:314}}
+.ring .num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:3rem;font-weight:700}
+.cancel{width:100%;padding:13px;border:0;border-radius:12px;background:#da3633;color:#fff;font-size:1rem;font-weight:600;cursor:pointer}
+.cancel:disabled{opacity:.5}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(100px);background:#da3633;color:#fff;padding:12px 20px;border-radius:12px;transition:.3s;max-width:90%}
+.toast.show{transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<main>
+  <h1>🤖 Food Delivery Robot</h1>
+  <p class="sub">Select a table to send your food</p>
+
+  <div id="banner" class="banner">
+    <div class="dot"></div>
+    <div><b id="bTitle">Connecting...</b><span id="bMsg"></span></div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+</main>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h2 id="mTitle">Table 1</h2>
+    <p>The robot will run in 5 seconds</p>
+    <div class="ring">
+      <svg width="130" height="130" viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="50"/><circle class="fg" id="fg" cx="60" cy="60" r="50"/></svg>
+      <div class="num" id="num">5</div>
+    </div>
+    <button class="cancel" id="cancel">Cancel</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+let st = { online: false, busy: false, table: null, message: "" };
+let counting = false, timer = null;
+
+const $ = (id) => document.getElementById(id);
+const grid = $("grid");
+for (let i = 1; i <= 4; i++) {
+  const b = document.createElement("button");
+  b.className = "table";
+  b.dataset.t = i;
+  b.innerHTML = `<span class="n">${i}</span>Table ${i}`;
+  b.onclick = () => pick(i);
+  grid.appendChild(b);
+}
+
+socket.on("state", (s) => { st = s; render(); });
+socket.on("disconnect", () => { st = { online: false, busy: false, table: null, message: "Server disconnected" }; render(); });
+
+function render() {
+  const ban = $("banner");
+  if (!st.online) {
+    ban.className = "banner"; $("bTitle").textContent = "Robot is offline"; $("bMsg").textContent = st.message || "Waiting for robot to connect";
+  } else if (st.busy) {
+    ban.className = "banner busy"; $("bTitle").textContent = "Robot in delivery"; $("bMsg").textContent = st.message;
+  } else {
+    ban.className = "banner free"; $("bTitle").textContent = "Robot is free"; $("bMsg").textContent = "Ready for a new order";
+  }
+  document.querySelectorAll(".table").forEach((b) => {
+    b.disabled = !st.online || st.busy || counting;
+    b.classList.toggle("target", st.busy && st.table == b.dataset.t);
+  });
+}
+
+function pick(n) {
+  if (counting || st.busy || !st.online) return;
+  counting = true; render();
+  let left = 5;
+  $("mTitle").textContent = "Table " + n;
+  $("num").textContent = left;
+  $("cancel").disabled = false;
+  const fg = $("fg"); fg.classList.remove("run"); void fg.getBoundingClientRect(); fg.classList.add("run");
+  $("overlay").classList.add("show");
+  timer = setInterval(() => {
+    left--; $("num").textContent = left;
+    if (left <= 0) {
+      clearInterval(timer); $("cancel").disabled = true;
+      socket.emit("deliver", { table: n }, (r) => { if (!r.ok) toast(r.error); });
+      setTimeout(closeModal, 600);
+    }
+  }, 1000);
+}
+
+function closeModal() { $("overlay").classList.remove("show"); counting = false; render(); }
+
+$("cancel").onclick = () => { clearInterval(timer); closeModal(); toast("Delivery cancelled", "#30363d"); };
+
+function toast(msg, color) {
+  const t = $("toast"); t.textContent = msg; t.style.background = color || "#da3633";
+  t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 3000);
+}
+render();
+</script>
+</body>
+</html>
