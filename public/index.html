@@ -14,6 +14,8 @@ h1{margin:0 0 4px;font-size:1.6rem}
 .banner{display:flex;align-items:center;gap:14px;padding:18px;border-radius:16px;background:var(--card);border:1px solid var(--line);margin-bottom:22px}
 .dot{width:14px;height:14px;border-radius:50%;background:var(--off);flex:none}
 .banner.free .dot{background:var(--ok);box-shadow:0 0 12px var(--ok)}
+.banner.lost{border-color:#da3633;background:#2a1517}
+.banner.lost .dot{background:#da3633;box-shadow:0 0 12px #da3633;animation:pulse .6s infinite}
 .banner.busy .dot{background:var(--busy);box-shadow:0 0 12px var(--busy);animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.35}}
 .banner b{display:block;font-size:1.15rem}
@@ -94,6 +96,8 @@ function render() {
   const ban = $("banner");
   if (!st.online) {
     ban.className = "banner"; $("bTitle").textContent = "Robot is offline"; $("bMsg").textContent = st.message || "Waiting for robot to connect";
+  } else if (st.phase === "linelost") {
+    ban.className = "banner lost"; $("bTitle").textContent = "⚠️ Line lost"; $("bMsg").textContent = "Please keep the robot on the track";
   } else if (st.busy) {
     ban.className = "banner busy"; $("bTitle").textContent = "Robot in delivery"; $("bMsg").textContent = st.message;
   } else {
